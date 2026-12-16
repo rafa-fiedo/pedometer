@@ -56,8 +56,10 @@ Today's steps in an always-on notification.
 - **Show step count** is greyed out while live updates are off and keeps its stored value.
 - **Both on:** today's steps notification, unchanged.
 - **Live updates only:** the service posts, under the same notification id, a minimal
-  notification on the "Background counting" channel (minimum importance: no status bar icon,
-  collapsed at the bottom, no step number). It switches between the two notifications while
+  notification on the "Background counting" channel (low importance, no step number; Android
+  raises a foreground service's channel below low to low, so it cannot be smaller). The channel
+  is created only when first needed, because Android unblocks a channel the user blocked before
+  it ever carried a foreground service notification. It switches between the two notifications while
   running when "Show step count" changes.
 - **The hide row** shows while live updates are on, the step count is off, and the
   "Background counting" channel is not yet blocked (rechecked when Settings comes back to
