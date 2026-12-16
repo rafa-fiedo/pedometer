@@ -33,9 +33,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Counts steps continuously. Runs as a foreground service so Android keeps it alive, keeps
- * the app's [StepRecorder] listening to the step sensor, and shows today's count in a
- * permanent notification.
+ * Live updates. Runs as a foreground service so Android keeps it alive, keeps the app's
+ * [StepRecorder] listening to the step sensor, and shows the permanent notification Android
+ * requires: today's count, or a minimal note while the step count is switched off.
  */
 class StepCounterService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -45,7 +45,7 @@ class StepCounterService : Service() {
     private val clockChanges = MutableStateFlow(0)
 
     @Volatile
-    private var shown = Shown(steps = 0, goal = Goal.DEFAULT)
+    private var shown = Shown(steps = 0, goal = Goal.DEFAULT, showSteps = false)
     private var counting = false
 
     private val app get() = application as PedometerApp
@@ -68,6 +68,10 @@ class StepCounterService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // The starter knows the setting, so the first notification is already the right one.
+        if (intent != null && intent.hasExtra(EXTRA_SHOW_STEP_COUNT)) {
+            shown = shown.copy(showSteps = intent.getBooleanExtra(EXTRA_SHOW_STEP_COUNT, false))
+        }
         if (!canCount(this) || !enterForeground()) {
             stopSelf()
             return START_NOT_STICKY
@@ -87,12 +91,7 @@ class StepCounterService : Service() {
         }
         val current = shown
         return try {
-            ServiceCompat.startForeground(
-                this,
-                StepNotification.NOTIFICATION_ID,
-                StepNotification.build(this, current.steps, current.goal),
-                type,
-            )
+            ServiceCompat.startForeground(this, StepNotification.NOTIFICATION_ID, notificationFor(current), type)
             true
         } catch (e: IllegalStateException) {
             // Android refused a foreground start from the background.
@@ -113,18 +112,15 @@ class StepCounterService : Service() {
 
         val repository = app.repository
         scope.launch {
-            combine(repository.days, repository.goal, clockChanges) { days, goal, _ ->
+            combine(repository.days, repository.goal, repository.showStepCount, clockChanges) { days, goal, show, _ ->
                 val today = currentLocalDate()
-                Shown(steps = days.firstOrNull { it.date == today }?.steps ?: 0, goal = goal)
+                Shown(steps = days.firstOrNull { it.date == today }?.steps ?: 0, goal = goal, showSteps = show)
             }
                 .distinctUntilChanged()
                 .conflate()
                 .collect { state ->
                     shown = state
-                    notificationManager.notify(
-                        StepNotification.NOTIFICATION_ID,
-                        StepNotification.build(this@StepCounterService, state.steps, state.goal),
-                    )
+                    notificationManager.notify(StepNotification.NOTIFICATION_ID, notificationFor(state))
                     // At most one update per interval; `conflate` keeps the newest value
                     // waiting, so the final count always arrives.
                     delay(NOTIFICATION_INTERVAL_MS)
@@ -158,11 +154,21 @@ class StepCounterService : Service() {
         super.onDestroy()
     }
 
-    private data class Shown(val steps: Int, val goal: Int)
+    private fun notificationFor(state: Shown) =
+        if (state.showSteps) {
+            StepNotification.build(this, state.steps, state.goal)
+        } else {
+            StepNotification.buildBackground(this)
+        }
+
+    private data class Shown(val steps: Int, val goal: Int, val showSteps: Boolean)
 
     companion object {
         const val ACTION_FLUSH = "app.pedometer.action.FLUSH"
         const val ACTION_STOP = "app.pedometer.action.STOP"
+
+        /** Whether the notification shows today's steps, sent with each start. */
+        const val EXTRA_SHOW_STEP_COUNT = "app.pedometer.extra.SHOW_STEP_COUNT"
 
         private const val TAG = "StepCounterService"
         private const val NOTIFICATION_INTERVAL_MS = 5_000L
@@ -193,10 +199,12 @@ class StepCounterService : Service() {
         }
 
         /** Starts counting if possible; safe to call repeatedly. */
-        fun start(context: Context) {
+        fun start(context: Context, showStepCount: Boolean) {
             if (!canCount(context)) return
+            val intent = Intent(context, StepCounterService::class.java)
+                .putExtra(EXTRA_SHOW_STEP_COUNT, showStepCount)
             try {
-                ContextCompat.startForegroundService(context, Intent(context, StepCounterService::class.java))
+                ContextCompat.startForegroundService(context, intent)
             } catch (e: IllegalStateException) {
                 // Android does not allow a foreground service start from the background here.
                 Log.w(TAG, "Could not start the step counting service", e)

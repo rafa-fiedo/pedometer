@@ -73,6 +73,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.glance.appwidget)
+    // The Recording API: Google Play services keeps the step sensor counting in the background.
+    implementation(libs.play.services.fitness)
 
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))

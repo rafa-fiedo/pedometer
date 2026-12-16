@@ -1,6 +1,11 @@
 package app.pedometer.ui.settings
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -20,19 +25,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pedometer.BuildConfig
 import app.pedometer.R
 import app.pedometer.core.BodySize
+import app.pedometer.counting.StepNotification
 import app.pedometer.ui.onboarding.needsNotificationPermission
 import app.pedometer.ui.today.GoalDialog
 
@@ -105,11 +115,19 @@ fun SettingsScreen(
 
         SectionTitle(stringResource(R.string.settings_section_notifications))
         SwitchRow(
+            title = stringResource(R.string.settings_live_updates),
+            subtitle = stringResource(R.string.settings_live_updates_subtitle),
+            checked = current.liveUpdates,
+            onCheckedChange = viewModel::setLiveUpdates,
+        )
+        SwitchRow(
             title = stringResource(R.string.settings_show_step_count),
             subtitle = stringResource(R.string.settings_show_step_count_subtitle),
             checked = current.showStepCount,
             onCheckedChange = viewModel::setShowStepCount,
+            enabled = current.liveUpdates,
         )
+        if (current.offerToHideBackgroundNotification) HideBackgroundNotificationRow()
         SwitchRow(
             title = stringResource(R.string.settings_goal_alert),
             subtitle = stringResource(R.string.settings_goal_alert_subtitle),
@@ -207,6 +225,60 @@ private fun ValueRow(title: String, value: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Takes the user to the Android settings page of the minimal "Background counting"
+ * notification, where one switch hides it. Shown until Android reports it hidden, rechecked
+ * whenever the screen comes back to the front.
+ */
+@Composable
+private fun HideBackgroundNotificationRow() {
+    val context = LocalContext.current
+    var hideable by remember { mutableStateOf(backgroundNotificationVisible(context)) }
+    LifecycleResumeEffect(Unit) {
+        hideable = backgroundNotificationVisible(context)
+        onPauseOrDispose { }
+    }
+    if (!hideable) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { openBackgroundChannelSettings(context) }
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_hide_background_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = stringResource(R.string.settings_hide_background_link),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** False when the app's notifications are off, or the user has blocked the channel. */
+private fun backgroundNotificationVisible(context: Context): Boolean {
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+    val channel = context.getSystemService(NotificationManager::class.java)
+        .getNotificationChannel(StepNotification.BACKGROUND_CHANNEL_ID)
+    return channel?.importance != NotificationManager.IMPORTANCE_NONE
+}
+
+private fun openBackgroundChannelSettings(context: Context) {
+    // The page exists only for a channel Android knows about.
+    StepNotification.ensureBackgroundChannel(context)
+    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, StepNotification.BACKGROUND_CHANNEL_ID)
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        // A phone without this settings page; nothing to open.
+    }
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(
@@ -217,22 +289,23 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** A row that toggles its switch wherever it is tapped. */
+/** A row that toggles its switch wherever it is tapped; greyed out and inert unless [enabled]. */
 @Composable
 private fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).alpha(if (enabled) 1f else DISABLED_ALPHA)) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 text = subtitle,
@@ -242,6 +315,9 @@ private fun SwitchRow(
         }
         Spacer(Modifier.width(16.dp))
         // The row handles the tap, so the switch itself is display-only.
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
+
+// Material's opacity for disabled content.
+private const val DISABLED_ALPHA = 0.38f

@@ -42,13 +42,20 @@ class StepRepository(
         settings.markBatteryPromptShown()
     }
 
-    /** Whether the permanent step count notification (and with it continuous counting) is on. */
+    /** Whether the counting service runs, so steps and widgets update within seconds. */
+    val liveUpdates: Flow<Boolean> = settings.liveUpdates
+
+    /** Whether the counting service's notification shows today's steps. */
     val showStepCount: Flow<Boolean> = settings.showStepCount
 
     val goalAlertEnabled: Flow<Boolean> = settings.goalAlertEnabled
 
     /** The day the goal-reached notification was last sent, or null if never. */
     val lastGoalAlertDate: Flow<LocalDate?> = settings.lastGoalAlertDate
+
+    suspend fun setLiveUpdates(on: Boolean) {
+        settings.setLiveUpdates(on)
+    }
 
     suspend fun setShowStepCount(show: Boolean) {
         settings.setShowStepCount(show)

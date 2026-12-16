@@ -14,43 +14,56 @@ enum class CountingMode {
     /** The phone has no step sensor, or the app may not read it yet. */
     NONE,
 
-    /** Foreground service with the permanent notification; every step is recorded at once. */
+    /**
+     * Live updates: the foreground service, with its permanent notification, records every
+     * step at once.
+     */
     CONTINUOUS,
 
-    /** No notification; steps are collected by a background job about every 15 minutes. */
+    /**
+     * No notification; steps are collected by a background job about every 15 minutes, while
+     * Google Play services keeps the step sensor counting in between.
+     */
     PERIODIC,
 }
 
-fun countingMode(canCount: Boolean, showStepCount: Boolean): CountingMode = when {
+fun countingMode(canCount: Boolean, liveUpdates: Boolean): CountingMode = when {
     !canCount -> CountingMode.NONE
-    showStepCount -> CountingMode.CONTINUOUS
+    liveUpdates -> CountingMode.CONTINUOUS
     else -> CountingMode.PERIODIC
 }
 
 /**
- * Puts the app into the counting mode the "Show step count" setting asks for. Safe to call
+ * Puts the app into the counting mode the "Live updates" setting asks for. Safe to call
  * repeatedly; it is called when the app opens, after a reboot and when the setting changes.
  */
 class CountingController(
     private val context: Context,
     private val repository: StepRepository,
+    private val backgroundRecording: BackgroundStepRecording = PlayServicesStepRecording(context),
 ) {
     suspend fun apply() {
         val mode = countingMode(
             canCount = StepCounterService.canCount(context),
-            showStepCount = repository.showStepCount.first(),
+            liveUpdates = repository.liveUpdates.first(),
         )
         val workManager = WorkManager.getInstance(context)
         when (mode) {
             CountingMode.NONE -> {
+                backgroundRecording.stop()
                 StepCounterService.requestStop(context)
                 cancelCatchUp(workManager)
             }
             CountingMode.CONTINUOUS -> {
+                // Also here, so steps still count if Android ever kills the service.
+                backgroundRecording.start()
                 cancelCatchUp(workManager)
-                StepCounterService.start(context)
+                StepCounterService.start(context, repository.showStepCount.first())
             }
             CountingMode.PERIODIC -> {
+                // The catch-up job reads the sensor only briefly, so something else has to
+                // keep it counting in between.
+                backgroundRecording.start()
                 StepCounterService.requestStop(context)
                 workManager.enqueueUniquePeriodicWork(
                     CATCH_UP_WORK,
@@ -59,7 +72,7 @@ class CountingController(
                     PeriodicWorkRequestBuilder<StepCatchUpWorker>(CATCH_UP_MINUTES, TimeUnit.MINUTES).build(),
                 )
                 // One run straight away: this is the reading after a reboot and right after
-                // the step count is switched off.
+                // live updates are switched off.
                 workManager.enqueueUniqueWork(
                     CATCH_UP_NOW_WORK,
                     ExistingWorkPolicy.REPLACE,

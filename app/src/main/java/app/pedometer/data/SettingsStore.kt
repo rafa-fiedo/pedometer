@@ -28,9 +28,13 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     val batteryPromptShown: Flow<Boolean> = preferences.map { it[BATTERY_PROMPT_SHOWN] ?: false }
 
     /**
-     * Whether the permanent step count notification (and with it continuous counting) is on.
-     * Off on a fresh install: steps are caught up periodically instead.
+     * Whether the counting service runs, so steps and widgets update within seconds. Off on a
+     * fresh install: steps are caught up periodically instead. Until it is first set it follows
+     * [showStepCount], which used to switch the service on by itself.
      */
+    val liveUpdates: Flow<Boolean> = preferences.map { it[LIVE_UPDATES] ?: it[SHOW_STEP_COUNT] ?: false }
+
+    /** Whether the counting service's notification shows today's steps. Off on a fresh install. */
     val showStepCount: Flow<Boolean> = preferences.map { it[SHOW_STEP_COUNT] ?: false }
 
     /** On by default: a fresh install says when the goal is reached and stays quiet otherwise. */
@@ -60,8 +64,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[BATTERY_PROMPT_SHOWN] = true }
     }
 
+    suspend fun setLiveUpdates(on: Boolean) {
+        dataStore.edit { it[LIVE_UPDATES] = on }
+    }
+
     suspend fun setShowStepCount(show: Boolean) {
-        dataStore.edit { it[SHOW_STEP_COUNT] = show }
+        dataStore.edit {
+            // Settings from before live updates existed derive it from the step count; it is
+            // pinned first, so switching the step count off leaves live updates as they were.
+            if (LIVE_UPDATES !in it) it[LIVE_UPDATES] = it[SHOW_STEP_COUNT] ?: false
+            it[SHOW_STEP_COUNT] = show
+        }
     }
 
     suspend fun setGoalAlertEnabled(enabled: Boolean) {
@@ -90,6 +103,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val GOAL = intPreferencesKey("goal")
         val BATTERY_PROMPT_SHOWN = booleanPreferencesKey("battery_prompt_shown")
         val SHOW_STEP_COUNT = booleanPreferencesKey("show_step_count")
+        val LIVE_UPDATES = booleanPreferencesKey("live_updates")
         val GOAL_ALERT_ENABLED = booleanPreferencesKey("goal_alert_enabled")
         val LAST_GOAL_ALERT_DATE = stringPreferencesKey("last_goal_alert_date")
         val HEIGHT_CM = intPreferencesKey("height_cm")

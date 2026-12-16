@@ -4,6 +4,8 @@
     <string name="notification_channel_name">Step count</string>
     <string name="notification_title">%1$s steps today</string>
     <string name="notification_text">Goal: %1$s</string>
+    <string name="background_channel_name">Background counting</string>
+    <string name="background_notification_title">Counting steps in the background</string>
 
     <string name="goal_notification_channel_name">Goal reached</string>
     <string name="goal_notification_title">Goal reached</string>
@@ -75,11 +77,15 @@
     <string name="settings_week_phone_default">Phone default (%1$s)</string>
     <string name="settings_section_notifications">Notifications</string>
     <string name="settings_daily_goal">Daily goal</string>
+    <string name="settings_live_updates">Live updates</string>
+    <string name="settings_live_updates_subtitle">Widgets update every few seconds.</string>
     <string name="settings_show_step_count">Show step count</string>
-    <string name="settings_show_step_count_subtitle">Always-on notification. Counts continuously.</string>
+    <string name="settings_show_step_count_subtitle">Today\'s steps in an always-on notification.</string>
     <string name="settings_goal_alert">Tell me when I reach my goal</string>
     <string name="settings_goal_alert_subtitle">One notification a day.</string>
-    <string name="settings_periodic_note">With the step count off, steps are collected about every 15 minutes and whenever you open the app.</string>
+    <string name="settings_periodic_note">With live updates off, the app updates its numbers about every 15 minutes and whenever you open it.</string>
+    <string name="settings_hide_background_note">Android needs a small notification while live updates run.</string>
+    <string name="settings_hide_background_link">Hide it in Android settings</string>
     <string name="settings_version">Version %1$s</string>
 
     <string name="widget_name_1x1">Steps 1 × 1</string>

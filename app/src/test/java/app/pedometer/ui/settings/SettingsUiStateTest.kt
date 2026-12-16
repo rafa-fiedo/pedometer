@@ -10,27 +10,39 @@ import kotlin.test.assertTrue
 class SettingsUiStateTest {
     private fun state(
         goal: Int = 10_000,
+        liveUpdates: Boolean = true,
         showStepCount: Boolean = true,
         goalAlertEnabled: Boolean = false,
         heightCm: Int? = null,
         weightKg: Int? = null,
         weekStart: WeekStart = WeekStart.PHONE_DEFAULT,
         locale: Locale = Locale.US,
-    ) = settingsUiState(goal, showStepCount, goalAlertEnabled, heightCm, weightKg, weekStart, locale)
+    ) = settingsUiState(goal, liveUpdates, showStepCount, goalAlertEnabled, heightCm, weightKg, weekStart, locale)
 
     @Test
     fun mapsValues() {
         val s = state()
         assertEquals("10,000 steps", s.goalText)
         assertEquals(10_000, s.goal)
+        assertTrue(s.liveUpdates)
         assertTrue(s.showStepCount)
         assertEquals(false, s.goalAlertEnabled)
         assertEquals(false, s.showPeriodicNote)
+        assertEquals(false, s.offerToHideBackgroundNotification)
     }
 
     @Test
-    fun noteAppearsWhenTheStepCountIsOff() =
-        assertTrue(state(goal = 8_000, showStepCount = false, goalAlertEnabled = true).showPeriodicNote)
+    fun noteFollowsLiveUpdatesNotTheStepCount() {
+        assertTrue(state(liveUpdates = false, showStepCount = true).showPeriodicNote)
+        assertEquals(false, state(liveUpdates = true, showStepCount = false).showPeriodicNote)
+    }
+
+    @Test
+    fun hidingIsOfferedOnlyForLiveUpdatesWithoutTheStepCount() {
+        assertTrue(state(liveUpdates = true, showStepCount = false).offerToHideBackgroundNotification)
+        assertEquals(false, state(liveUpdates = true, showStepCount = true).offerToHideBackgroundNotification)
+        assertEquals(false, state(liveUpdates = false, showStepCount = false).offerToHideBackgroundNotification)
+    }
 
     @Test
     fun bodyValuesPassThrough() {

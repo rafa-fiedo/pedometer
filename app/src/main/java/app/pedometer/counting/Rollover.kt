@@ -65,7 +65,7 @@ class RolloverReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.appScope.launch {
             try {
-                if (app.repository.showStepCount.first()) {
+                if (app.repository.liveUpdates.first()) {
                     flushService(app)
                 } else {
                     app.recorder.recordOnce(ROLLOVER_READ_TIMEOUT_MS)

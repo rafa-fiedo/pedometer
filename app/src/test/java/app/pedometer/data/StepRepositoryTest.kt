@@ -4,6 +4,7 @@ import android.content.Context
 import app.pedometer.testing.InMemoryPreferencesDataStore
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -133,6 +134,39 @@ class StepRepositoryTest {
         repo.setGoalAlertEnabled(false)
         assertTrue(repo.showStepCount.first())
         assertFalse(repo.goalAlertEnabled.first())
+    }
+
+    @Test
+    fun liveUpdatesIsOffOnAFreshInstall() = runTest {
+        assertFalse(repo.liveUpdates.first())
+    }
+
+    // Settings saved by a version from before live updates existed, where "Show step count"
+    // also ran the live counting service.
+    private suspend fun upgradeFromStepCountOn() {
+        dataStore.edit { it[booleanPreferencesKey("show_step_count")] = true }
+    }
+
+    @Test
+    fun liveUpdatesFollowsAnEarlierStepCountSwitch() = runTest {
+        upgradeFromStepCountOn()
+        assertTrue(repo.liveUpdates.first())
+    }
+
+    @Test
+    fun liveUpdatesSurvivesTurningTheStepCountOffAfterAnUpgrade() = runTest {
+        upgradeFromStepCountOn()
+        repo.setShowStepCount(false)
+        assertTrue(repo.liveUpdates.first())
+        assertFalse(repo.showStepCount.first())
+    }
+
+    @Test
+    fun liveUpdatesPersistsOnItsOwn() = runTest {
+        repo.setShowStepCount(true)
+        repo.setLiveUpdates(false)
+        assertFalse(repo.liveUpdates.first())
+        assertTrue(repo.showStepCount.first())
     }
 
     @Test

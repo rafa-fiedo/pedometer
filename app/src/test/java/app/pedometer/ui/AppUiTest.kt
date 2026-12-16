@@ -1,8 +1,15 @@
 package app.pedometer.ui
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.pedometer.BuildConfig
 import app.pedometer.PedometerApp
+import app.pedometer.counting.StepNotification
 import app.pedometer.core.ChartRange
 import app.pedometer.core.StepChart
 import app.pedometer.core.WeekStart
@@ -160,17 +168,98 @@ class AppUiTest {
             // The installed version is shown at the bottom, so a test build can be told apart.
             compose.onNodeWithText("Version ${BuildConfig.VERSION_NAME}").assertExists()
 
-            // A fresh install starts with the step count off, so the catch-up note is shown;
-            // switching it on hides the note and saves the choice.
-            val note = "With the step count off, steps are collected about every 15 minutes " +
-                "and whenever you open the app."
+            // A fresh install starts with live updates off, so the catch-up note is shown and
+            // the step count switch is greyed out; switching live updates on hides the note,
+            // enables the step count switch and saves the choice.
+            val note = "With live updates off, the app updates its numbers about every 15 minutes " +
+                "and whenever you open it."
             waitForText(note)
-            compose.onNodeWithText("Show step count").performClick()
+            compose.onNodeWithText("Show step count").assertIsNotEnabled()
+            compose.onNodeWithText("Live updates").performClick()
             compose.waitUntil(timeoutMillis = 10_000) {
                 compose.onAllNodesWithText(note).fetchSemanticsNodes().isEmpty()
             }
+            assertEquals(true, runBlocking { app.repository.liveUpdates.first() })
+            compose.onNodeWithText("Show step count").assertIsEnabled()
+
+            // Waits on the screen, which lets the main thread run the save in between.
+            compose.onNodeWithText("Show step count").performClick()
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodes(hasText("Show step count") and isOn()).fetchSemanticsNodes().isNotEmpty()
+            }
             assertEquals(true, runBlocking { app.repository.showStepCount.first() })
         }
+    }
+
+    @Test
+    fun withLiveUpdatesAloneSettingsOffersToHideTheBackgroundNotification() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        runBlocking { app.repository.setLiveUpdates(true) }
+
+        launch(skipSensorCheck = true).use { scenario ->
+            openSettings()
+            waitForText(HIDE_LINK)
+            compose.onNodeWithText(HIDE_LINK).performClick()
+
+            val opened = shadowOf(app).nextStartedActivity
+            assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, opened.action)
+            assertEquals(StepNotification.BACKGROUND_CHANNEL_ID, opened.getStringExtra(Settings.EXTRA_CHANNEL_ID))
+            assertEquals(app.packageName, opened.getStringExtra(Settings.EXTRA_APP_PACKAGE))
+
+            // The user blocks the channel in Android's settings and comes back.
+            val manager = app.getSystemService(NotificationManager::class.java)
+            manager.deleteNotificationChannel(StepNotification.BACKGROUND_CHANNEL_ID)
+            manager.createNotificationChannel(
+                NotificationChannel(StepNotification.BACKGROUND_CHANNEL_ID, "Background counting", NotificationManager.IMPORTANCE_NONE),
+            )
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText(HIDE_LINK).fetchSemanticsNodes().isEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun theHideOfferNeedsNotifications() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+        runBlocking { app.repository.setLiveUpdates(true) }
+
+        launch(skipSensorCheck = true).use {
+            openSettings()
+            assertEquals(0, compose.onAllNodesWithText(HIDE_LINK).fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
+    fun theHideOfferGoesWhenTheStepCountIsOn() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        runBlocking {
+            app.repository.setLiveUpdates(true)
+            app.repository.setShowStepCount(true)
+        }
+
+        launch(skipSensorCheck = true).use {
+            openSettings()
+            assertEquals(0, compose.onAllNodesWithText(HIDE_LINK).fetchSemanticsNodes().size)
+        }
+    }
+
+    private fun openSettings() {
+        waitForText("Keep counting in the background")
+        compose.onNodeWithText("Not now").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Keep counting in the background").fetchSemanticsNodes().isEmpty()
+        }
+        waitForText("of 6,000 steps")
+        compose.onNodeWithText("Settings").performClick()
+        waitForText("Daily goal")
+        compose.waitForIdle()
+    }
+
+    private companion object {
+        const val HIDE_LINK = "Hide it in Android settings"
     }
 
     @Test

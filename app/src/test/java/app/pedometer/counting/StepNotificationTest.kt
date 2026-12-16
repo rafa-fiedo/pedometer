@@ -33,6 +33,21 @@ class StepNotificationTest {
         assertEquals(MainActivity::class.java.name, intent.component?.className)
     }
 
+    /**
+     * A channel blocked before it ever carried a foreground service notification is
+     * unblocked by Android on its first use, so it is only created once it is needed.
+     */
+    @Test
+    fun theBackgroundChannelIsLeftUntilItIsNeeded() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        StepNotification.ensureChannel(context)
+        kotlin.test.assertNull(manager.getNotificationChannel(StepNotification.BACKGROUND_CHANNEL_ID))
+
+        StepNotification.buildBackground(context)
+        kotlin.test.assertNotNull(manager.getNotificationChannel(StepNotification.BACKGROUND_CHANNEL_ID))
+    }
+
     @Test
     fun bothNotificationsShowTheFootprintsIcon() {
         val context = ApplicationProvider.getApplicationContext<Context>()

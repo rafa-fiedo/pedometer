@@ -47,8 +47,8 @@ class CountingModeSwitchTest {
     private fun startedServiceClass(): String? = shadowOf(app).nextStartedService?.component?.className
 
     @Test
-    fun stepCountOffSchedulesCatchUpAndTheRolloverAlarm() = runBlocking {
-        app.repository.setShowStepCount(false)
+    fun liveUpdatesOffSchedulesCatchUpAndTheRolloverAlarm() = runBlocking {
+        app.repository.setLiveUpdates(false)
         app.countingController.apply()
 
         assertTrue(work("step-catch-up").single().let(::isActive))
@@ -64,7 +64,7 @@ class CountingModeSwitchTest {
 
     @Test
     fun reapplyingKeepsTheSamePeriodicSchedule() = runBlocking {
-        app.repository.setShowStepCount(false)
+        app.repository.setLiveUpdates(false)
         app.countingController.apply()
         val first = work("step-catch-up").single().id
 
@@ -74,10 +74,10 @@ class CountingModeSwitchTest {
     }
 
     @Test
-    fun stepCountOnStartsTheServiceAndCancelsCatchUp() = runBlocking {
-        app.repository.setShowStepCount(false)
+    fun liveUpdatesOnStartsTheServiceAndCancelsCatchUp() = runBlocking {
+        app.repository.setLiveUpdates(false)
         app.countingController.apply()
-        app.repository.setShowStepCount(true)
+        app.repository.setLiveUpdates(true)
         app.countingController.apply()
 
         assertEquals(StepCounterService::class.java.name, startedServiceClass())
@@ -88,7 +88,7 @@ class CountingModeSwitchTest {
     @Test
     fun withoutActivityAccessNothingCounts() = runBlocking {
         shadowOf(app).denyPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
-        app.repository.setShowStepCount(true)
+        app.repository.setLiveUpdates(true)
         app.countingController.apply()
 
         assertTrue(work("step-catch-up").none(::isActive))
@@ -99,8 +99,8 @@ class CountingModeSwitchTest {
     }
 
     @Test
-    fun rolloverWithTheStepCountOnAsksTheServiceToFlush() = runBlocking {
-        app.repository.setShowStepCount(true)
+    fun rolloverWithLiveUpdatesOnAsksTheServiceToFlush() = runBlocking {
+        app.repository.setLiveUpdates(true)
         app.sendBroadcast(Intent(app, RolloverReceiver::class.java))
         shadowOf(Looper.getMainLooper()).idle()
 
@@ -109,14 +109,77 @@ class CountingModeSwitchTest {
     }
 
     @Test
-    fun rolloverWithTheStepCountOffReschedulesItself() = runBlocking {
-        app.repository.setShowStepCount(false)
+    fun rolloverWithLiveUpdatesOffReschedulesItself() = runBlocking {
+        app.repository.setLiveUpdates(false)
         app.sendBroadcast(Intent(app, RolloverReceiver::class.java))
         shadowOf(Looper.getMainLooper()).idle()
 
         // The receiver waits up to 5 seconds for a sensor reading before rescheduling.
         waitUntil(timeoutMs = 10_000) { alarms.scheduledAlarms.isNotEmpty() }
         assertNull(startedServiceClass())
+    }
+
+    @Test
+    fun liveUpdatesOffAsksPlayServicesToKeepRecordingSteps() = runBlocking {
+        val recording = FakeRecording()
+        app.repository.setLiveUpdates(false)
+        CountingController(app, app.repository, recording).apply()
+
+        assertEquals(true, recording.recording)
+    }
+
+    @Test
+    fun liveUpdatesOnAlsoAsksPlayServicesToKeepRecordingSteps() = runBlocking {
+        val recording = FakeRecording()
+        app.repository.setLiveUpdates(true)
+        CountingController(app, app.repository, recording).apply()
+
+        assertEquals(true, recording.recording)
+    }
+
+    @Test
+    fun withoutActivityAccessPlayServicesStopsRecordingSteps() = runBlocking {
+        val recording = FakeRecording()
+        shadowOf(app).denyPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        CountingController(app, app.repository, recording).apply()
+
+        assertEquals(false, recording.recording)
+    }
+
+    /** Remembers the last request; null until there is one. */
+    private class FakeRecording : BackgroundStepRecording {
+        var recording: Boolean? = null
+
+        override fun start() {
+            recording = true
+        }
+
+        override fun stop() {
+            recording = false
+        }
+    }
+
+    @Test
+    fun liveUpdatesOffWithTheStepCountOnStaysPeriodic() = runBlocking {
+        app.repository.setShowStepCount(true)
+        app.repository.setLiveUpdates(false)
+        app.countingController.apply()
+
+        assertTrue(work("step-catch-up").single().let(::isActive))
+        assertEquals(StepCounterService.ACTION_STOP, shadowOf(app).nextStartedService?.action)
+        assertNull(startedServiceClass())
+    }
+
+    @Test
+    fun rolloverWithLiveUpdatesOffDoesNotFlushTheService() = runBlocking {
+        app.repository.setShowStepCount(true)
+        app.repository.setLiveUpdates(false)
+        app.sendBroadcast(Intent(app, RolloverReceiver::class.java))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // The receiver waits up to 5 seconds for a sensor reading before rescheduling.
+        waitUntil(timeoutMs = 10_000) { alarms.scheduledAlarms.isNotEmpty() }
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     private fun waitUntil(timeoutMs: Long = 3_000, condition: () -> Boolean) {

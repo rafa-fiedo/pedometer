@@ -31,9 +31,11 @@ class TodayViewModel(
             todayUiState(days, goal, today, weekStart.resolve(firstDayOfWeek(locale)), locale, body)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** True while either notification switch in Settings is on. */
+    /** True while Settings asks for the step count notification or the goal alert. */
     val notificationsWanted: StateFlow<Boolean> =
-        combine(repository.showStepCount, repository.goalAlertEnabled) { count, alert -> count || alert }
+        combine(repository.liveUpdates, repository.showStepCount, repository.goalAlertEnabled) { live, count, alert ->
+            (live && count) || alert
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun setGoal(goal: Int) {

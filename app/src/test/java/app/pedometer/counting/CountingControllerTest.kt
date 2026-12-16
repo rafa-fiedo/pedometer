@@ -6,15 +6,15 @@ import kotlin.test.assertEquals
 class CountingControllerTest {
     @Test
     fun cannotCountMeansNoMode() {
-        assertEquals(CountingMode.NONE, countingMode(canCount = false, showStepCount = true))
-        assertEquals(CountingMode.NONE, countingMode(canCount = false, showStepCount = false))
+        assertEquals(CountingMode.NONE, countingMode(canCount = false, liveUpdates = true))
+        assertEquals(CountingMode.NONE, countingMode(canCount = false, liveUpdates = false))
     }
 
     @Test
-    fun stepCountOnIsContinuous() =
-        assertEquals(CountingMode.CONTINUOUS, countingMode(canCount = true, showStepCount = true))
+    fun liveUpdatesOnIsContinuous() =
+        assertEquals(CountingMode.CONTINUOUS, countingMode(canCount = true, liveUpdates = true))
 
     @Test
-    fun stepCountOffIsPeriodic() =
-        assertEquals(CountingMode.PERIODIC, countingMode(canCount = true, showStepCount = false))
+    fun liveUpdatesOffIsPeriodic() =
+        assertEquals(CountingMode.PERIODIC, countingMode(canCount = true, liveUpdates = false))
 }

@@ -26,10 +26,15 @@ class SettingsViewModel(
     /** Null until the first values have loaded. */
     val state: StateFlow<SettingsUiState?> =
         combine(
-            combine(repository.goal, repository.showStepCount, repository.goalAlertEnabled, ::Triple),
+            combine(
+                repository.goal, repository.liveUpdates, repository.showStepCount, repository.goalAlertEnabled,
+                ::Switches,
+            ),
             combine(repository.heightCm, repository.weightKg, repository.weekStart, ::Triple),
-        ) { (goal, show, alert), (height, weight, weekStart) ->
-            settingsUiState(goal, show, alert, height, weight, weekStart, Locale.getDefault())
+        ) { switches, (height, weight, weekStart) ->
+            settingsUiState(
+                switches.goal, switches.live, switches.show, switches.alert, height, weight, weekStart, Locale.getDefault(),
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setGoal(goal: Int) {
@@ -38,6 +43,14 @@ class SettingsViewModel(
     }
 
     /** Saves the switch and moves the app into the matching counting mode straight away. */
+    fun setLiveUpdates(on: Boolean) {
+        viewModelScope.launch {
+            repository.setLiveUpdates(on)
+            controller.apply()
+        }
+    }
+
+    /** Saves the switch and has a running service switch its notification straight away. */
     fun setShowStepCount(show: Boolean) {
         viewModelScope.launch {
             repository.setShowStepCount(show)
@@ -64,6 +77,8 @@ class SettingsViewModel(
     fun setWeekStart(value: WeekStart) {
         viewModelScope.launch { repository.setWeekStart(value) }
     }
+
+    private data class Switches(val goal: Int, val live: Boolean, val show: Boolean, val alert: Boolean)
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
